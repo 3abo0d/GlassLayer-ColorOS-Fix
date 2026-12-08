@@ -1,5 +1,7 @@
 package dev.a3abo0d.glassfix;
 
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewParent;
@@ -9,53 +11,79 @@ import java.lang.reflect.Method;
 import io.github.libxposed.api.XposedModule;
 
 /**
- * ColorOS draws notification backgrounds in NotificationBackgroundViewExtImp.draw():
- *  1. for normal notifications it swaps the stock drawable for its own blur drawable
- *     (ViewBlurProxy.getBlurDrawable), so GlassLayer (which edits the stock drawable) is painted over;
- *  2. for rows inside a group it additionally does canvas.drawColor(stackedNotificationMuskColor).
- * We force the stock-drawable path (the one ColorOS already uses for colorized notifications)
- * and drop the flat fill on group children.
+ * GlassLayer ColorOS Fix v2.
+ *
+ * GlassLayer glasses the stock AOSP notification views, but ColorOS stacks its own layers on top:
+ *  - NotificationBackgroundViewExtImp.draw(): swaps the stock row drawable for a ColorOS blur drawable
+ *    and draws a flat "musk" fill on group children;
+ *  - NotificationOverlayBackgroundView: a separate View that draws blur / tinted gray / musk colour;
+ *  - group header background (blur or solid ColorDrawable) + header mask colour;
+ *  - custom card backgrounds (oplusMcsBg).
+ * Each switch below removes one of those layers. Flip a flag and rebuild if something looks wrong.
  */
 public class ModuleMain extends XposedModule {
     static final String TAG = "GlassFix";
     static final String SYSTEMUI = "com.android.systemui";
-    static final String EXT = "com.oplus.systemui.statusbar.notification.row.NotificationBackgroundViewExtImp";
 
-    private Method getBgView;      // NotificationBackgroundViewExt.getBgView()
-    private Method isChildInGroup; // ExpandableNotificationRow.isChildInGroup()
+    // ---- switches ----
+    static final boolean KILL_ROW_BLUR_SWAP = true;     // row uses stock drawable (GlassLayer controls it)
+    static final boolean KILL_GROUP_CHILD_FILL = true;  // no flat fill on rows inside a group
+    static final boolean KILL_OVERLAY_VIEW = true;      // no NotificationOverlayBackgroundView drawing
+    static final boolean KILL_GROUP_HEADER_BG = true;   // transparent group header + no header mask
+    static final boolean KILL_CUSTOM_CARD_BG = true;    // no oplusMcsBg custom card background
+
+    static final String EXT = "com.oplus.systemui.statusbar.notification.row.NotificationBackgroundViewExtImp";
+    static final String OVERLAY = "com.oplus.systemui.notification.row.overlay.NotificationOverlayBackgroundView";
+    static final String CHILDREN_EXT = "com.oplus.systemui.statusbar.notification.stack.NotificationChildrenContainerExtImp";
+
+    private Method getBgView;
+    private Method isChildInGroup;
 
     @Override
     public void onPackageReady(PackageReadyParam param) {
         if (!SYSTEMUI.equals(param.getPackageName())) return;
         ClassLoader cl = param.getClassLoader();
+        log(Log.INFO, TAG, "GlassLayer ColorOS Fix v2 loading into SystemUI");
 
-        Class<?> ext;
-        try {
-            ext = Class.forName(EXT, false, cl);
-        } catch (Throwable t) {
-            log(Log.ERROR, TAG, "ColorOS NotificationBackgroundViewExtImp not found - nothing hooked", t);
-            return;
+        if (KILL_ROW_BLUR_SWAP) {
+            tryHook(cl, EXT, "noColorized", chain -> Boolean.FALSE);
         }
-
-        // 1) never take the ColorOS blur-drawable branch in draw()
-        try {
-            Method m = ext.getDeclaredMethod("noColorized");
-            hook(m).intercept(chain -> Boolean.FALSE);
-            log(Log.INFO, TAG, "hooked noColorized()");
-        } catch (Throwable t) {
-            log(Log.ERROR, TAG, "failed to hook noColorized()", t);
-        }
-
-        // 2) no flat canvas.drawColor() on rows that are children of a group
-        try {
-            Method m = ext.getDeclaredMethod("getStackedNotificationMuskColor");
-            hook(m).intercept(chain -> {
+        if (KILL_GROUP_CHILD_FILL) {
+            tryHook(cl, EXT, "getStackedNotificationMuskColor", chain -> {
                 if (isGroupChild(chain.getThisObject())) return 0;
                 return chain.proceed();
             });
-            log(Log.INFO, TAG, "hooked getStackedNotificationMuskColor()");
+        }
+        if (KILL_OVERLAY_VIEW) {
+            tryHook(cl, OVERLAY, "onDraw", chain -> null);
+        }
+        if (KILL_GROUP_HEADER_BG) {
+            tryHook(cl, CHILDREN_EXT, "getHeaderBgDrawable", chain -> new ColorDrawable(Color.TRANSPARENT));
+            tryHook(cl, CHILDREN_EXT, "getStackedNotificationMaskColor", chain -> 0);
+        }
+        if (KILL_CUSTOM_CARD_BG) {
+            tryHook(cl, EXT, "setOplusMcsBg", chain -> null);
+        }
+    }
+
+    private void tryHook(ClassLoader cl, String cls, String method, Hooker hooker) {
+        try {
+            Class<?> c = Class.forName(cls, false, cl);
+            Method target = null;
+            for (Method m : c.getDeclaredMethods()) {
+                if (m.getName().equals(method) && !m.isBridge() && !m.isSynthetic()) {
+                    target = m;
+                    break;
+                }
+            }
+            if (target == null) {
+                log(Log.ERROR, TAG, "method not found: " + cls + "#" + method);
+                return;
+            }
+            hook(target).intercept(hooker);
+            log(Log.INFO, TAG, "hooked " + cls.substring(cls.lastIndexOf('.') + 1) + "#" + method);
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "failed to hook getStackedNotificationMuskColor()", t);
+            log(Log.ERROR, TAG, "failed to hook " + cls + "#" + method, t);
         }
     }
 
