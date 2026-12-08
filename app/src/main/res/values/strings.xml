@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="module_description">Companion for GlassLayer: stops ColorOS from painting its own blur/gray over notification glass. Scope: System UI.</string>
+</resources>
