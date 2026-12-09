@@ -2,16 +2,18 @@ package dev.a3abo0d.glassfix;
 
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewParent;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import io.github.libxposed.api.XposedModule;
 
 /**
- * GlassLayer ColorOS Fix v2.
+ * GlassLayer ColorOS Fix v3.
  *
  * GlassLayer glasses the stock AOSP notification views, but ColorOS stacks its own layers on top:
  *  - NotificationBackgroundViewExtImp.draw(): swaps the stock row drawable for a ColorOS blur drawable
@@ -31,6 +33,7 @@ public class ModuleMain extends XposedModule {
     static final boolean KILL_OVERLAY_VIEW = true;      // no NotificationOverlayBackgroundView drawing
     static final boolean KILL_GROUP_HEADER_BG = true;   // transparent group header + no header mask
     static final boolean KILL_CUSTOM_CARD_BG = true;    // no oplusMcsBg custom card background
+    static final boolean PLAIN_VOLUME_PANEL_BG = true;  // volume panel background = plain rounded GradientDrawable (what GlassLayer can glass)
 
     static final String EXT = "com.oplus.systemui.statusbar.notification.row.NotificationBackgroundViewExtImp";
     static final String OVERLAY = "com.oplus.systemui.notification.row.overlay.NotificationOverlayBackgroundView";
@@ -43,7 +46,7 @@ public class ModuleMain extends XposedModule {
     public void onPackageReady(PackageReadyParam param) {
         if (!SYSTEMUI.equals(param.getPackageName())) return;
         ClassLoader cl = param.getClassLoader();
-        log(Log.INFO, TAG, "GlassLayer ColorOS Fix v2 loading into SystemUI");
+        log(Log.INFO, TAG, "GlassLayer ColorOS Fix v3 loading into SystemUI");
 
         if (KILL_ROW_BLUR_SWAP) {
             tryHook(cl, EXT, "noColorized", chain -> Boolean.FALSE);
@@ -63,6 +66,22 @@ public class ModuleMain extends XposedModule {
         }
         if (KILL_CUSTOM_CARD_BG) {
             tryHook(cl, EXT, "setOplusMcsBg", chain -> null);
+        }
+        if (PLAIN_VOLUME_PANEL_BG) {
+            // getVolumePanelBackground(Context, boolean blur, View, int, float cornerRadius)
+            tryHook(cl, "com.oplus.systemui.volume.utils.VolumeBlurManager", "getVolumePanelBackground", chain -> {
+                float r = 0f;
+                try {
+                    List<Object> a = chain.getArgs();
+                    r = ((Number) a.get(4)).floatValue();
+                } catch (Throwable ignored) {
+                }
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.RECTANGLE);
+                g.setColor(0x59000000);
+                g.setCornerRadius(r);
+                return g;
+            });
         }
     }
 

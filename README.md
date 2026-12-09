@@ -8,3 +8,6 @@ Enable it in LSPosed with System UI scope, then reboot (or restart System UI).
 Removes every ColorOS notification layer found in SystemUI: row blur swap, group-child fill,
 `NotificationOverlayBackgroundView`, group header background/mask, custom card background.
 Switches are the `KILL_*` constants at the top of `ModuleMain.java`.
+
+## v3
+Volume panel: `VolumeBlurManager.getVolumePanelBackground` returns a plain rounded `GradientDrawable` (GlassLayer only glasses those).

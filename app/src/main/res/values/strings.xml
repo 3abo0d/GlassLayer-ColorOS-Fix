@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="module_description">v2 - GlassLayer companion: removes ColorOS notification blur, gray overlay, group fills and header backgrounds so the glass shows. Scope: System UI.</string>
+    <string name="module_description">v3 - GlassLayer companion: removes ColorOS notification blur, gray overlay, group fills and header backgrounds so the glass shows. Plain rounded volume panel background so GlassLayer (patched build) can glass it. Scope: System UI.</string>
 </resources>
